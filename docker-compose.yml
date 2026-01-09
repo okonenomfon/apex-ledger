@@ -1,0 +1,48 @@
+version: '3.9'
+
+services:
+  # 1. The Database
+  postgres:
+    container_name: apex_db
+    image: postgres:15-alpine
+    environment:
+      - POSTGRES_USER=apex_user
+      - POSTGRES_PASSWORD=apex_password
+      - POSTGRES_DB=apex_ledger
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U apex_user -d apex_ledger"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # 2. The Auto-Migrator (Runs once then stops)
+  migration:
+    container_name: apex_migrator
+    image: migrate/migrate
+    volumes:
+      - ./migrations:/migrations
+    command: ["-path", "/migrations", "-database", "postgres://apex_user:apex_password@postgres:5432/apex_ledger?sslmode=disable", "up"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # 3. The Go Application
+  api:
+    container_name: apex_api
+    build: .
+    ports:
+      - "8080:8080"
+    environment:
+      - DATABASE_URL=postgres://apex_user:apex_password@postgres:5432/apex_ledger?sslmode=disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migration:
+        condition: service_completed_successfully
+
+volumes:
+  postgres_data:
